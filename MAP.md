@@ -6,6 +6,7 @@
 - `style.css`: Dark/light CSS variables, layout, tables, tick/BER counters, modals, print stylesheet, role visibility
 - `firebase-sync.js`: Firebase init, seed tables (`DCD_PARTS`, `GRADE_SEED`, `DEPT_SEED`), auth/PIN, requests, live sync, part CRUD, admin upload
 - `app.js`: Theme, Priority List loader/filter/sort, stock math, tick/BER counters, Completed Today, History, KPI CSV importer, Commission Tracker
+- `report-parser-worker.js`: Parses PowerBI and backorder reports off the main browser thread
 - `logo.png`: Vista Technology Support PNG logo shared by login screen & header
 
 ## HTML Modal IDs (`DCD_Priority_Tool.html`)

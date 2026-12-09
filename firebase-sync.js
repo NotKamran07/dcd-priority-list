@@ -804,12 +804,7 @@ async function fetchFile(filename) {
     try {
       const snap = await db.ref('files/' + dbKey).once('value');
       const entry = snap.val();
-      if (entry && entry.data) {
-        const binary = atob(entry.data);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        return bytes.buffer;
-      }
+      if (entry && entry.data) return { base64: entry.data };
     } catch(e) { /* fall through to GitHub */ }
   }
 
@@ -822,39 +817,35 @@ async function fetchFile(filename) {
   for (const url of urls) {
     try {
       const res = await fetch(url, { cache: 'no-store' });
-      if (res.ok) return await res.arrayBuffer();
+      if (res.ok) return { buffer: await res.arrayBuffer() };
     } catch(e) { continue; }
   }
   throw new Error(`Could not load "${filename}" — file not found in Firebase or GitHub. Please upload via the Admin panel.`);
 }
 
 async function loadXLSX(filename) {
-  const buf = await fetchFile(filename);
-  const wb = XLSX.read(buf, { type: 'array' });
-  return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+  return parseReportFile(await fetchFile(filename), 'xlsx');
 }
 
 async function loadCSV(filename) {
-  const buf = await fetchFile(filename);
-  const text = new TextDecoder('utf-8').decode(buf);
-  const sections = text.trim().split(/\n\n+/);
-  const allRows = [];
-  sections.forEach(sec => {
-    const wb = XLSX.read(sec, { type: 'string' });
-    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
-    rows.forEach(r => {
-      const norm = {};
-      Object.keys(r).forEach(k => {
-        if (/^part_id/i.test(k)) norm['Part ID'] = String(r[k]).trim();
-        if (/^qty/i.test(k)) norm['Qty'] = Number(r[k]) || 0;
-        if (/^user_def251/i.test(k)) norm['Note'] = String(r[k]).trim();
-        if (/^user_def3$/i.test(k)) norm['Status'] = String(r[k]).trim();
-      });
-      norm['AllText'] = Object.keys(r).map(k => String(r[k])).join(' | ').toLowerCase();   // every column, for wording checks
-      if (norm['Part ID']) allRows.push(norm);
-    });
+  return parseReportFile(await fetchFile(filename), 'csv');
+}
+
+function parseReportFile(file, type) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker('report-parser-worker.js');
+    worker.onmessage = event => {
+      worker.terminate();
+      if (event.data.error) reject(new Error(event.data.error));
+      else resolve(event.data.rows);
+    };
+    worker.onerror = event => {
+      worker.terminate();
+      reject(new Error('Report parsing failed: ' + event.message));
+    };
+    if (file.buffer) worker.postMessage({ type, buffer: file.buffer }, [file.buffer]);
+    else worker.postMessage({ type, base64: file.base64 });
   });
-  return allRows;
 }
 
 // === PART, GRADE, DEPARTMENT & BACKUP MUTATIONS ===
